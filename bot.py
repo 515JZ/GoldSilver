@@ -48,6 +48,7 @@ def send_message(message):
         timeout=20
     )
 
+    print("Telegram response:", response.text)
     response.raise_for_status()
 
 
