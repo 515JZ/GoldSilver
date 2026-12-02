@@ -5,29 +5,36 @@ from datetime import datetime, timezone
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHANNEL_ID = os.environ["CHANNEL_ID"]
 
-API_URL = "https://api.gold-api.com/price/{}"
+GOLD_API = "https://api.gold-api.com/price/{}"
+CURRENCY_API = "https://open.er-api.com/v6/latest/USD"
+
+GRAMS_PER_OUNCE = 31.1035
+
 
 def get_price(symbol):
-    url = API_URL.format(symbol)
-    response = requests.get(url, timeout=20)
+    response = requests.get(
+        GOLD_API.format(symbol),
+        timeout=20
+    )
     response.raise_for_status()
     return response.json()
 
-def format_change(data):
-    change = data.get("chp")
 
-    if change is None:
-        return "N/A"
+def get_exchange_rate():
+    response = requests.get(CURRENCY_API, timeout=20)
+    response.raise_for_status()
 
-    change = float(change)
+    data = response.json()
 
-    if change > 0:
-        return f"🟢 +{change:.2f}%"
+    if data.get("result") != "success":
+        raise ValueError("Currency API error")
 
-    if change < 0:
-        return f"🔴 {change:.2f}%"
+    return float(data["rates"]["AFN"])
 
-    return "⚪ 0.00%"
+
+def format_price(value):
+    return f"${value:,.2f}  |  {value * exchange_rate:,.2f} AFN"
+
 
 def send_message(message):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
@@ -43,15 +50,18 @@ def send_message(message):
 
     response.raise_for_status()
 
+
 def main():
+    global exchange_rate
+
     gold = get_price("XAU")
     silver = get_price("XAG")
 
-    gold_price = float(gold["price"])
-    silver_price = float(silver["price"])
+    exchange_rate = get_exchange_rate()
 
-    gold_change = format_change(gold)
-    silver_change = format_change(silver)
+    gold_24 = float(gold["price"]) / GRAMS_PER_OUNCE
+    gold_22 = gold_24 * (22 / 24)
+    silver_gram = float(silver["price"]) / GRAMS_PER_OUNCE
 
     now = datetime.now(timezone.utc)
     updated = now.strftime("%H:%M UTC")
@@ -62,24 +72,36 @@ def main():
 
 ━━━━━━━━━━━━━━
 
-🥇 GOLD (XAU/USD)
-💰 Price: ${gold_price:,.2f}
-📊 Change: {gold_change}
+🥇 GOLD 24K
+💰 Per Gram:
+{format_price(gold_24)}
 
 ━━━━━━━━━━━━━━
 
-🥈 SILVER (XAG/USD)
-💰 Price: ${silver_price:,.2f}
-📊 Change: {silver_change}
+🥇 GOLD 22K
+💰 Per Gram:
+{format_price(gold_22)}
 
 ━━━━━━━━━━━━━━
+
+🥈 SILVER
+💰 Per Gram:
+{format_price(silver_gram)}
+
+━━━━━━━━━━━━━━
+
+💱 USD/AFN: {exchange_rate:,.2f}
 
 🕒 Updated: {updated}
-🔄 Update: Every 15 Minutes
+🔄 Automatic Update: Every 15 Minutes
+
+📊 Currency reference: ExchangeRate-API
 """
 
     send_message(message)
+
     print("GoldSilver message sent successfully!")
+
 
 if __name__ == "__main__":
     main()
