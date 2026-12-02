@@ -2,8 +2,8 @@ import os
 import requests
 from datetime import datetime, timezone
 
-BOT_TOKEN = os.environ["BOT_TOKEN"]
-CHANNEL_ID = os.environ["CHANNEL_ID"]
+BOT_TOKEN = os.environ["BOT_TOKEN"].strip()
+CHANNEL_ID = os.environ["CHANNEL_ID"].strip()
 
 GOLD_API = "https://api.gold-api.com/price/{}"
 CURRENCY_API = "https://open.er-api.com/v6/latest/USD"
@@ -21,42 +21,64 @@ def get_price(symbol):
 
 
 def get_exchange_rate():
-    response = requests.get(CURRENCY_API, timeout=20)
+    response = requests.get(
+        CURRENCY_API,
+        timeout=20
+    )
     response.raise_for_status()
 
     data = response.json()
 
     if data.get("result") != "success":
-        raise ValueError("Currency API error")
+        raise ValueError(f"Currency API error: {data}")
 
     return float(data["rates"]["AFN"])
 
 
-def format_price(value):
-    return f"${value:,.2f}  |  {value * exchange_rate:,.2f} AFN"
+def format_price(value, rate):
+    usd = value
+    afn = value * rate
+
+    return f"${usd:,.2f} | {afn:,.2f} AFN"
 
 
 def send_message(message):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
 
-    response = requests.post(
-        url,
-        data={
-            "chat_id": CHANNEL_ID,
-            "text": message
-        },
-        timeout=20
-    )
+    try:
+        response = requests.post(
+            url,
+            data={
+                "chat_id": CHANNEL_ID,
+                "text": message
+            },
+            timeout=20
+        )
 
-    print("Telegram response:", response.text)
-    response.raise_for_status()
+        print("Telegram HTTP Status:", response.status_code)
+        print("Telegram Response:", response.text)
+
+        data = response.json()
+
+        if not data.get("ok"):
+            raise RuntimeError(
+                f"Telegram rejected message: {data}"
+            )
+
+        print("Message sent successfully!")
+
+    except requests.exceptions.RequestException as error:
+        print("Telegram connection error:", error)
+        raise
 
 
 def main():
-    global exchange_rate
+    print("Getting gold price...")
 
     gold = get_price("XAU")
     silver = get_price("XAG")
+
+    print("Getting USD to AFN exchange rate...")
 
     exchange_rate = get_exchange_rate()
 
@@ -74,20 +96,20 @@ def main():
 ━━━━━━━━━━━━━━
 
 🥇 GOLD 24K
-💰 Per Gram:
-{format_price(gold_24)}
+💰 Price per Gram:
+{format_price(gold_24, exchange_rate)}
 
 ━━━━━━━━━━━━━━
 
 🥇 GOLD 22K
-💰 Per Gram:
-{format_price(gold_22)}
+💰 Price per Gram:
+{format_price(gold_22, exchange_rate)}
 
 ━━━━━━━━━━━━━━
 
 🥈 SILVER
-💰 Per Gram:
-{format_price(silver_gram)}
+💰 Price per Gram:
+{format_price(silver_gram, exchange_rate)}
 
 ━━━━━━━━━━━━━━
 
@@ -96,12 +118,12 @@ def main():
 🕒 Updated: {updated}
 🔄 Automatic Update: Every 15 Minutes
 
-📊 Currency reference: ExchangeRate-API
+📊 Global Market Prices
 """
 
-    send_message(message)
+    print("Sending message to Telegram...")
 
-    print("GoldSilver message sent successfully!")
+    send_message(message)
 
 
 if __name__ == "__main__":
